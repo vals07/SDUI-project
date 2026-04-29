@@ -1,20 +1,40 @@
 <?php
 
+require_once __DIR__ . '/config/consts.php';
 
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Headers: *');
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+
+if (in_array($origin, ALLOWED_ORIGINS, true)) {
+    header('Access-Control-Allow-Origin: ' . $origin);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization');
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(in_array($origin, ALLOWED_ORIGINS, true) ? 204 : 403);
+    
+    exit();
+}
+
+$connection = null;
+$error = 1;
+$error_message = '';
+$error_code = 'unknown';
+$path = 'ihome/';
+$res = $result_data = [];
+$menu = [];
 
 if (file_exists(__DIR__ . '/config/config.php')) {
     require_once __DIR__ . '/config/config.php';
 }
 
 require_once __DIR__ . '/ihome/vendor/autoload.php';
+require_once __DIR__ . '/ihome/classes/autoload.php';
 
 try {
-    $path = 'ihome/';
-   
     if (!$connection) {
-        echo 'no database connection';
+        throw new ApiException('No database connection', 500);
     }
 	else {
         header('Content-Type:application/json');
@@ -27,9 +47,20 @@ try {
         $menu = explode("/", $menu);
 
         // exec api method
-        require_once(__DIR__ . '/ihome/classes/autoload.php');
         try {
-            include($path . $menu[2] . '.php');
+            $token_in = getparam('token');
+
+            // В рабочем проекте токен проверяется по данным из базы данных с использованием внутренней логики авторизации.
+            if ((string) $token_in !== DEMO_ACCESS_TOKEN) {
+                API::throwAccessDenied();
+            }
+
+            $allowed_modules = ['interface']; // whitelist
+            $module = basename($menu[2] ?? '');
+            if (!in_array($module, $allowed_modules, true)) {
+                API::throwUnknown('Not found');
+            }
+            include($path . $module . '.php');
         } catch (ApiReturnException $e) {
             $error_message = $e->getMessage();
             $error = 0;
@@ -40,7 +71,7 @@ try {
             $error_code = $e->getErrorCode();
         }
 
-        $res['command'] = $menu[2] . '->' . $menu[3];
+        $res['command'] = ($menu[2] ?? '') . '->' . ($menu[3] ?? '');
         $res['error'] = $error;
         if ($error === 1) {
             $res['error_code'] = $error_code ?? 'unknown';
@@ -49,15 +80,12 @@ try {
         $res['message'] = $error_message;
         $res['data'] = $result_data ?? null;
 
-        if ($not_json != 1) {
-            header('Content-Type:application/json');
-        }
         echo json_encode($res);
     }
 }
 catch (Throwable $e) {
     $result_data = [
-            'command' => $menu[2] . '->' . $menu[3],
+            'command' => ($menu[2] ?? '') . '->' . ($menu[3] ?? ''),
             'error' => 1,
             'message' => API::MESSAGES[API::BAD_REQUEST],
             'data' => null
@@ -66,7 +94,9 @@ catch (Throwable $e) {
     echo json_encode($result_data);
 }
 finally {
-    pg_close($connection);
+    if ($connection !== null) {
+        pg_close($connection);
+    }
 }
 
 ?>

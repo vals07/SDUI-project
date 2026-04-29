@@ -18,7 +18,7 @@ if ($pageStrategy === null) {
     API::throwBadRequest();
 }
 
-switch ($menu[3]) {
+switch ($menu[3] ?? '') {
     case 'instructions': { // Возвращает инструкции для "отрисовки фабрики" на стороне фронта: фильтры, данные, методы работы с данными
         $result_data = $pageStrategy->buildInstructionsResponse((string) $token);
         
@@ -28,6 +28,9 @@ switch ($menu[3]) {
         $result_data = $pageStrategy->buildGetTableResponse((string) $token);
         
         break;
+    }
+    default: {
+        API::throwBadRequest();
     }
 }
 
